@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#111111"/>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <title>PocketStock — учёт склада (офлайн)</title>
+  <style>
+    :root { --bg:#0f1115; --muted:#1a1f29; --panel:#111620; --text:#e8ecf2; --sub:#a8b3c3; --accent:#57b1ff; --border:#2a3241; }
+    * { box-sizing: border-box; } html, body { height: 100%; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+    header { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(8px);
+      background: linear-gradient(180deg, rgba(15,17,21,.9), rgba(15,17,21,.7));
+      border-bottom:1px solid var(--border); padding: 10px 12px; display:flex; gap:10px; align-items:center; }
+    header h1 { font-size: 16px; margin:0; font-weight:600; letter-spacing:.2px;}
+    header .pill { font-size: 12px; color: var(--sub); border:1px solid var(--border); padding:4px 8px; border-radius:999px; }
+    #app { padding: 12px; max-width: 980px; margin: 0 auto; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+    .tab { border:1px solid var(--border); background:var(--panel); padding:8px 12px; border-radius:10px; cursor:pointer; color:var(--sub); user-select:none; }
+    .tab.active { color:var(--text); border-color: var(--accent); }
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .col { flex:1 1 280px; min-width:260px; }
+    .card { background: var(--panel); border:1px solid var(--border); border-radius:14px; padding:12px; }
+    .card h3 { margin:0 0 8px 0; font-size:14px; color: var(--sub); font-weight:600; }
+    .muted { color: var(--sub); }
+    .btn { display:inline-flex; align-items:center; gap:8px; border:1px solid var(--border); background:#0d1522; color:var(--text); padding:10px 12px; border-radius:12px; cursor:pointer; }
+    .btn.primary { border-color: transparent; background: linear-gradient(180deg,#3da5ff,#2473ff); }
+    .btn.good { background: linear-gradient(180deg,#2fd38e,#0aa467); border-color: transparent; }
+    .btn.warn { background: linear-gradient(180deg,#ffd166,#ff9f1c); border-color: transparent; }
+    .btn.bad { background: linear-gradient(180deg,#ff7a7a,#ff3b3b); border-color: transparent; }
+    .grid { width:100%; border-collapse: collapse; }
+    .grid th, .grid td { border-bottom:1px solid var(--border); padding:8px 6px; text-align:left; vertical-align:middle; }
+    .grid th { color: var(--sub); font-weight:600; font-size:12px; letter-spacing:.3px; }
+    .grid tr:hover { background:#0c121d; }
+    input, select, textarea { width:100%; background:#0b1220; color:var(--text); border:1px solid var(--border); padding:10px 12px; border-radius:10px; outline:none; }
+    .kpi { font-size:20px; font-weight:700; } .hidden { display:none !important; } .hint { font-size:12px; color:var(--sub); }
+  </style>
+</head>
+<body>
+  <div id="pinOverlay" style="position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;z-index:1000;">
+    <div style="background:#111620;border:1px solid #2a3241;border-radius:14px;padding:16px;max-width:320px;width:90%;">
+      <div style="font-weight:600;margin-bottom:8px;">Введите PIN</div>
+      <input id="pinInput" type="password" maxlength="8" placeholder="Код" style="width:100%;margin-bottom:8px;">
+      <div class="actions"><button class="btn primary" id="pinOk">Войти</button></div>
+      <div class="hint" style="margin-top:8px;">PIN по умолчанию: 0615</div>
+    </div>
+  </div>
+
+  <header>
+    <h1>PocketStock</h1>
+    <span class="pill">Офлайн • без авторизации</span>
+    <span id="installPrompt" class="pill hidden">Добавить на экран «Домой» →</span>
+  </header>
+
+  <div id="app">
+    <div class="tabs">
+      <div class="tab active" data-tab="dash">Дашборд</div>
+      <div class="tab" data-tab="products">Товары</div>
+      <div class="tab" data-tab="locations">Магазины/Склады</div>
+      <div class="tab" data-tab="transactions">Движение</div>
+      <div class="tab" data-tab="quick">Продажа/Возврат/Перемещение</div>
+      <div class="tab" data-tab="backup">Импорт/Экспорт</div>
+      <div class="tab" data-tab="labels">Печать</div>
+      <div class="tab" data-tab="count">Инвентаризация</div>
+      <div class="tab" data-tab="reserve">Резервы/Заказы</div>
+      <div class="tab" data-tab="settings">Настройки</div>
+    </div>
+
+    <section id="view-dash">
+      <div class="row">
+        <div class="col">
+          <div class="card">
+            <h3>Итоги</h3>
+            <div class="row">
+              <div class="col"><div class="muted">Всего SKU</div><div class="kpi" id="kpi-sku">0</div></div>
+              <div class="col"><div class="muted">Локаций</div><div class="kpi" id="kpi-loc">0</div></div>
+              <div class="col"><div class="muted">Ед. на складе</div><div class="kpi" id="kpi-qty">0</div></div>
+              <div class="col"><div class="muted">Выручка</div><div class="kpi" id="kpi-rev">0</div></div>
+              <div class="col"><div class="muted">Прибыль</div><div class="kpi" id="kpi-profit">0</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="card">
+            <h3>Поиск</h3>
+            <input id="search" placeholder="Название, SKU, штрихкод…" />
+            <div id="searchResults" class="hint" style="margin-top:8px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <h3>Остатки (снимок)</h3>
+        <div class="actions" style="margin-bottom:8px;">
+          <button class="btn" id="btn-refresh-stock">Обновить</button>
+          <button class="btn" id="btn-export-csv">Экспорт CSV</button>
+        </div>
+        <table class="grid" id="stockTable">
+          <thead><tr><th>SKU</th><th>Товар</th><th>Локация</th><th>Кол-во</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="view-products" class="hidden">
+      <div class="card">
+        <h3>Добавить товар</h3>
+        <div class="row">
+          <div class="col"><input id="p-name" placeholder="Название"></div>
+          <div class="col"><input id="p-sku" placeholder="SKU/артикул"></div>
+          <div class="col"><input id="p-barcode" placeholder="Штрихкод (опц.)"></div>
+          <div class="col"><input id="p-price" type="number" placeholder="Цена розн., ₽"></div>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <div class="col"><input id="p-cost" type="number" placeholder="Себестоимость, ₽"></div>
+          <div class="col"><input id="p-photo" type="file" accept="image/*"></div>
+        </div>
+        <div class="actions" style="margin-top:8px;">
+          <button class="btn primary" id="btn-add-product">Добавить</button>
+          <button class="btn" id="btn-scan">Сканировать штрихкод</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px;">
+        <h3>Список товаров</h3>
+        <table class="grid" id="productsTable">
+          <thead><tr><th>Фото</th><th>SKU</th><th>Название</th><th>Штрихкод</th><th>Цена</th><th>Себест.</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="view-locations" class="hidden">
+      <div class="card">
+        <h3>Добавить локацию</h3>
+        <div class="row">
+          <div class="col"><input id="l-name" placeholder="Название (напр. «Офис», «Магазин Невский»)"></div>
+          <div class="col"><input id="l-code" placeholder="Код (опц.)"></div>
+        </div>
+        <div class="actions" style="margin-top:8px;">
+          <button class="btn primary" id="btn-add-location">Добавить</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px;">
+        <h3>Локации</h3>
+        <table class="grid" id="locationsTable">
+          <thead><tr><th>Название</th><th>Код</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="view-transactions" class="hidden">
+      <div class="card">
+        <h3>История движений</h3>
+        <div class="actions" style="margin-bottom:8px;">
+          <select id="filter-type">
+            <option value="">Все типы</option>
+            <option>receive</option>
+            <option>ship</option>
+            <option>sale</option>
+            <option>return</option>
+            <option>transfer-out</option>
+            <option>transfer-in</option>
+            <option>adjustment</option>
+          </select>
+          <input id="filter-query" placeholder="SKU/название">
+          <button class="btn" id="btn-filter">Фильтр</button>
+          <button class="btn" id="btn-clear-filter">Сброс</button>
+        </div>
+        <table class="grid" id="txTable">
+          <thead><tr><th>Дата</th><th>Тип</th><th>SKU</th><th>Товар</th><th>Из</th><th>В</th><th>Кол-во</th><th>Заметка</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="view-quick" class="hidden">
+      <div class="row">
+        <div class="col">
+          <div class="card">
+            <h3>Продажа</h3>
+            <div class="row">
+              <div class="col"><input id="qsale-sku" placeholder="SKU/штрихкод"></div>
+              <div class="col"><input id="qsale-qty" type="number" placeholder="Кол-во"></div>
+              <div class="col"><select id="qsale-loc"></select></div>
+            </div>
+            <div class="actions" style="margin-top:8px;">
+              <button class="btn bad" id="btn-qsale">Списать (sale)</button>
+            </div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="card">
+            <h3>Возврат</h3>
+            <div class="row">
+              <div class="col"><input id="qret-sku" placeholder="SKU/штрихкод"></div>
+              <div class="col"><input id="qret-qty" type="number" placeholder="Кол-во"></div>
+              <div class="col"><select id="qret-loc"></select></div>
+            </div>
+            <div class="actions" style="margin-top:8px;">
+              <button class="btn good" id="btn-qreturn">Вернуть (return)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <h3>Перемещение</h3>
+        <div class="row">
+          <div class="col"><input id="qtr-sku" placeholder="SKU/штрихкод"></div>
+          <div class="col"><input id="qtr-qty" type="number" placeholder="Кол-во"></div>
+          <div class="col"><select id="qtr-from"></select></div>
+          <div class="col"><select id="qtr-to"></select></div>
+        </div>
+        <div class="actions" style="margin-top:8px;">
+          <button class="btn warn" id="btn-qtransfer">Переместить</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <h3>Поступление / Отгрузка</h3>
+        <div class="row">
+          <div class="col"><input id="qr-sku" placeholder="SKU/штрихкод"></div>
+          <div class="col"><input id="qr-qty" type="number" placeholder="Кол-во"></div>
+          <div class="col"><select id="qr-loc"></select></div>
+        </div>
+        <div class="actions" style="margin-top:8px;">
+          <button class="btn good" id="btn-qreceive">Поступление (receive)</button>
+          <button class="btn bad" id="btn-qship">Отгрузка (ship)</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-backup" class="hidden">
+      <div class="card">
+        <h3>Резервные копии</h3>
+        <div class="actions" style="margin-bottom:8px;">
+          <button class="btn" id="btn-export-json">Экспорт JSON</button>
+          <input type="file" id="importFile" accept="application/json" />
+          <button class="btn" id="btn-import-json">Импорт JSON</button>
+          <button class="btn" id="btn-export-web">Экспорт для сайта (inventory.json)</button>
+        </div>
+        <div class="hint">Экспортируйте JSON регулярно. Импорт заменит текущую базу.</div>
+      </div>
+    </section>
+
+    <section id="view-labels" class="hidden">
+      <div class="card">
+        <h3>Печать этикеток</h3>
+        <div class="row">
+          <div class="col"><input id="lab-sku" placeholder="SKU/название"></div>
+          <div class="col"><input id="lab-copies" type="number" placeholder="Кол-во этикеток" value="1"></div>
+          <div class="col"><input id="lab-price" type="number" placeholder="Цена на этикетке (опц.)"></div>
+        </div>
+        <div class="actions" style="margin-top:8px;">
+          <button class="btn" id="btn-make-labels">Сгенерировать</button>
+          <button class="btn" id="btn-print-labels">Печать</button>
+        </div>
+        <div id="labelsArea" class="card" style="margin-top:12px; background:#fff; color:#000;"></div>
+      </div>
+    </section>
+
+    <section id="view-count" class="hidden">
+      <div class="card">
+        <h3>Инвентаризация</h3>
+        <div class="row">
+          <div class="col"><select id="inv-loc"></select></div>
+          <div class="col"><input id="inv-sku" placeholder="SKU/штрихкод"></div>
+          <div class="col"><input id="inv-count" type="number" placeholder="Факт кол-во"></div>
+        </div>
+        <div class="actions" style="margin-top:8px;">
+          <button class="btn warn" id="btn-inv-apply">Применить (adjustment)</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-reserve" class="hidden">
+      <div class="card">
+        <h3>Резервы/Заказы</h3>
+        <div class="row">
+          <div class="col"><input id="res-sku" placeholder="SKU/штрихкод"></div>
+          <div class="col"><input id="res-qty" type="number" placeholder="Кол-во"></div>
+          <div class="col"><select id="res-loc"></select></div>
+          <div class="col"><input id="res-note" placeholder="Покупатель/комментарий"></div>
+        </div>
+        <div class="actions" style="margin-top:8px;">
+          <button class="btn primary" id="btn-reserve">В резерв</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px;">
+        <h3>Список резервов</h3>
+        <table class="grid" id="reserveTable">
+          <thead><tr><th>Дата</th><th>SKU</th><th>Товар</th><th>Локация</th><th>Кол-во</th><th>Статус</th><th>Заметка</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="view-settings" class="hidden">
+      <div class="card">
+        <h3>Настройки</h3>
+        <div class="row">
+          <div class="col"><label class="muted">Компания</label><input id="s-company" placeholder="TABLOID"></div>
+          <div class="col"><label class="muted">Валюта</label><input id="s-currency" value="₽"></div>
+        </div>
+        <div class="actions" style="margin-top:8px;">
+          <button class="btn primary" id="btn-save-settings">Сохранить</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="app.js"></script>
+  <script>
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e)=>{
+      e.preventDefault(); deferredPrompt = e;
+      document.getElementById('installPrompt').classList.remove('hidden');
+      document.getElementById('installPrompt').onclick = async ()=>{ if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; } };
+    });
+    if ('serviceWorker' in navigator) { window.addEventListener('load', ()=>{ navigator.serviceWorker.register('./service-worker.js'); }); }
+  </script>
+</body>
+</html>
